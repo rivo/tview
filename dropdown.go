@@ -343,10 +343,12 @@ func (d *DropDown) GetOptionCount() int {
 // index is out of range. If the currently selected option is removed, no option
 // will be selected.
 func (d *DropDown) RemoveOption(index int) *DropDown {
+	d.options = append(d.options[:index], d.options[index+1:]...)
 	if index == d.currentOption {
 		d.currentOption = -1
+	} else if index < d.currentOption {
+		d.currentOption--
 	}
-	d.options = append(d.options[:index], d.options[index+1:]...)
 	d.list.RemoveItem(index)
 	return d
 }
