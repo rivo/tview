@@ -196,24 +196,22 @@ automatically.
 
 # Type Hierarchy
 
-All widgets listed above contain the [Box] type. All of [Box]'s functions are
-therefore available for all widgets, too. Please note that if you are using the
-functions of [Box] on a subclass, they will return a *Box, not the subclass.
-This is a Golang limitation. So while tview supports method chaining in many
-places, these chains must be broken when using [Box]'s functions. Example:
+The widgets listed above provide [Box]'s methods through embedding. A promoted
+method such as [Box.SetBorder] still returns a *tview.Box, even when called on a
+*tview.TextArea. If you end a construction chain with that method, the result
+is the embedded box, not the text area:
 
-	// This will cause "textArea" to be an empty Box.
-	textArea := tview.NewTextArea().
+	box := tview.NewTextArea().
 		SetMaxLength(256).
 		SetPlaceholder("Enter text here").
-		SetBorder(true)
+		SetBorder(true) // box is a *tview.Box.
 
-You will need to call [Box.SetBorder] separately:
+Keep the concrete widget in a variable before calling the promoted method:
 
 	textArea := tview.NewTextArea().
 		SetMaxLength(256).
 		SetPlaceholder("Enter text here")
-	texArea.SetBorder(true)
+	textArea.SetBorder(true) // textArea is still a *tview.TextArea.
 
 All widgets also implement the [Primitive] interface.
 
