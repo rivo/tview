@@ -123,11 +123,13 @@ type Application struct {
 	// be forwarded).
 	mouseCapture func(event *tcell.EventMouse, action MouseAction) (*tcell.EventMouse, MouseAction)
 
-	mouseCapturingPrimitive Primitive        // A Primitive returned by a MouseHandler which will capture future mouse events.
-	lastMouseX, lastMouseY  int              // The last position of the mouse.
-	mouseDownX, mouseDownY  int              // The position of the mouse when its button was last pressed.
-	lastMouseClick          time.Time        // The time when a mouse button was last clicked.
-	lastMouseButtons        tcell.ButtonMask // The last mouse button state.
+	mouseCapturingPrimitive          Primitive        // A Primitive returned by a MouseHandler which will capture future mouse events.
+	lastMouseX, lastMouseY           int              // The last position of the mouse.
+	mouseDownX, mouseDownY           int              // The position of the mouse when its button was last pressed.
+	lastMouseClick                   time.Time        // The time when a mouse button was last clicked.
+	lastMouseClickX, lastMouseClickY int              // The position of the last completed click.
+	lastMouseClickButton             tcell.ButtonMask // The button of the last completed click.
+	lastMouseButtons                 tcell.ButtonMask // The last mouse button state.
 }
 
 // NewApplication creates and returns a new application.
@@ -591,9 +593,12 @@ func (a *Application) fireMouseActions(event *tcell.EventMouse) (consumed, isMou
 			} else {
 				fire(buttonEvent.up) // A user override might set event to nil.
 				if !clickMoved && event != nil {
-					if a.lastMouseClick.Add(DoubleClickInterval).Before(time.Now()) {
+					if a.lastMouseClick.Add(DoubleClickInterval).Before(time.Now()) ||
+						x != a.lastMouseClickX || y != a.lastMouseClickY || buttonEvent.button != a.lastMouseClickButton {
 						fire(buttonEvent.click)
 						a.lastMouseClick = time.Now()
+						a.lastMouseClickX, a.lastMouseClickY = x, y
+						a.lastMouseClickButton = buttonEvent.button
 					} else {
 						fire(buttonEvent.dclick)
 						a.lastMouseClick = time.Time{} // reset
