@@ -788,6 +788,18 @@ func (t *Table) GetColumnCount() int {
 	return t.content.GetColumnCount()
 }
 
+// GetVisibleRows returns the number of table rows that are currently visible, i.e. the number of rows which fit into the space available to the table. Borders are not counted as rows. The value is updated whenever the table is drawn.
+func (t *Table) GetVisibleRows() int {
+	return t.visibleRows
+}
+
+// GetVisibleColumns returns the indices of the table columns which are currently visible, in the order in which they are drawn (left to right). The indices refer to the columns returned by [Table.GetColumnCount]. The returned slice is a copy; modifying it does not affect the table.
+//
+// The layout of the table when it was last drawn is used so if anything has changed in the meantime (e.g. the table's rectangle), the results may not be reliable.
+func (t *Table) GetVisibleColumns() []int {
+	return append([]int(nil), t.visibleColumnIndices...)
+}
+
 // CellAt returns the row and column located at the given screen coordinates.
 // Each returned value may be negative if there is no row and/or cell. This
 // function will also process coordinates outside the table's inner rectangle so
