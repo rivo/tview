@@ -737,7 +737,7 @@ func (l *List) InputHandler() func(event *tcell.EventKey, setFocus func(p Primit
 // or a negative value if there is no such list item.
 func (l *List) indexAtPoint(x, y int) int {
 	rectX, rectY, width, height := l.GetInnerRect()
-	if rectX < 0 || rectX >= rectX+width || y < rectY || y >= rectY+height {
+	if x < rectX || x >= rectX+width || y < rectY || y >= rectY+height {
 		return -1
 	}
 
