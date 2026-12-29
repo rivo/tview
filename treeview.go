@@ -1,6 +1,8 @@
 package tview
 
 import (
+	"math"
+
 	"github.com/gdamore/tcell/v2"
 )
 
@@ -283,6 +285,9 @@ func (n *TreeNode) GetLevel() int {
 //   - Ctrl-F, page down: Move (the selection) down by one page.
 //   - Ctrl-B, page up: Move (the selection) up by one page.
 //
+// [TreeView.SetHorizontalScrollStep] can be used to make the left and right
+// arrow keys scroll the entire tree horizontally instead.
+//
 // Selected nodes can trigger the "selected" callback when the user hits Enter.
 //
 // The root node corresponds to level 0, its children correspond to level 1,
@@ -325,6 +330,12 @@ type TreeView struct {
 
 	// Vertical scroll offset.
 	offsetY int
+
+	// Number of cells skipped at the left edge of the tree.
+	offsetX int
+
+	// Cells to scroll per left or right arrow key, or zero for navigation.
+	horizontalScrollStep int
 
 	// If set to true, all node texts will be aligned horizontally.
 	align bool
@@ -448,6 +459,14 @@ func (t *TreeView) SetPrefixes(prefixes []string) *TreeView {
 	return t
 }
 
+// nodePrefix returns the prefix for the node's visible hierarchy level.
+func (t *TreeView) nodePrefix(node *TreeNode) string {
+	if len(t.prefixes) == 0 {
+		return ""
+	}
+	return t.prefixes[(node.level-t.topLevel)%len(t.prefixes)]
+}
+
 // SetAlign controls the horizontal alignment of the node texts. If set to true,
 // all texts except that of top-level nodes will be placed in the same column.
 // If set to false, they will indent with the hierarchy.
@@ -493,6 +512,21 @@ func (t *TreeView) GetSelectedFunc() func(node *TreeNode) {
 // Escape, Tab, or Backtab key.
 func (t *TreeView) SetDoneFunc(handler func(key tcell.Key)) *TreeView {
 	t.done = handler
+	return t
+}
+
+// SetHorizontalScrollStep makes the left and right arrow keys scroll the
+// entire tree by the given number of screen cells without changing the
+// selection. This lets the user read long labels, even on unselectable nodes.
+// The up and down arrow keys continue to navigate as usual.
+//
+// A step of zero (the default) or less returns the tree to its left edge and
+// restores the usual left and right arrow key navigation.
+func (t *TreeView) SetHorizontalScrollStep(step int) *TreeView {
+	t.horizontalScrollStep = max(0, step)
+	if t.horizontalScrollStep == 0 {
+		t.offsetX = 0
+	}
 	return t
 }
 
@@ -725,6 +759,19 @@ func (t *TreeView) Draw(screen tcell.Screen) {
 	if t.offsetY < 0 {
 		t.offsetY = 0
 	}
+	// Only measure labels when scrolled. Stop as soon as one row reaches
+	// the requested right edge, including rows outside the vertical window.
+	if t.offsetX > 0 {
+		var maxOffset int
+		for _, node := range t.nodes {
+			rowWidth := node.textX + TaggedStringWidth(t.nodePrefix(node)) + TaggedStringWidth(node.text)
+			maxOffset = max(maxOffset, rowWidth-width)
+			if maxOffset >= t.offsetX {
+				break
+			}
+		}
+		t.offsetX = min(t.offsetX, maxOffset)
+	}
 
 	// Draw the tree.
 	posY := y
@@ -741,34 +788,39 @@ func (t *TreeView) Draw(screen tcell.Screen) {
 		// Draw the graphics.
 		if t.graphics {
 			// Draw ancestor branches.
-			ancestor := node.parent
-			for ancestor != nil && ancestor.parent != nil && ancestor.parent.level >= t.topLevel {
-				if ancestor.graphicsX >= width {
+			for ancestor := node.parent; ancestor != nil && ancestor.parent != nil; ancestor = ancestor.parent {
+				if ancestor.level <= t.topLevel {
+					break
+				}
+				branchX := ancestor.graphicsX - t.offsetX
+				if branchX < 0 || branchX >= width {
 					continue
 				}
 
 				// Draw a branch if this ancestor is not a last child.
 				if ancestor.parent.children[len(ancestor.parent.children)-1] != ancestor {
 					if posY-1 >= y && ancestor.textX > ancestor.graphicsX {
-						PrintJoinedSemigraphics(screen, x+ancestor.graphicsX, posY-1, Borders.Vertical, lineStyle)
+						PrintJoinedSemigraphics(screen, x+branchX, posY-1, Borders.Vertical, lineStyle)
 					}
 					if posY < y+height {
-						screen.SetContent(x+ancestor.graphicsX, posY, Borders.Vertical, nil, lineStyle)
+						screen.SetContent(x+branchX, posY, Borders.Vertical, nil, lineStyle)
 					}
 				}
-				ancestor = ancestor.parent
 			}
 
-			if node.textX > node.graphicsX && node.graphicsX < width {
+			graphicsX := node.graphicsX - t.offsetX
+			if node.textX > node.graphicsX && graphicsX < width {
 				// Connect to the node above.
-				if posY-1 >= y && t.nodes[index-1].graphicsX <= node.graphicsX && t.nodes[index-1].textX > node.graphicsX {
-					PrintJoinedSemigraphics(screen, x+node.graphicsX, posY-1, Borders.TopLeft, lineStyle)
+				if graphicsX >= 0 && posY-1 >= y && t.nodes[index-1].graphicsX <= node.graphicsX && t.nodes[index-1].textX > node.graphicsX {
+					PrintJoinedSemigraphics(screen, x+graphicsX, posY-1, Borders.TopLeft, lineStyle)
 				}
 
 				// Join this node.
 				if posY < y+height {
-					screen.SetContent(x+node.graphicsX, posY, Borders.BottomLeft, nil, lineStyle)
-					for pos := node.graphicsX + 1; pos < node.textX && pos < width; pos++ {
+					if graphicsX >= 0 {
+						screen.SetContent(x+graphicsX, posY, Borders.BottomLeft, nil, lineStyle)
+					}
+					for pos := max(0, graphicsX+1); pos < node.textX-t.offsetX && pos < width; pos++ {
 						screen.SetContent(x+pos, posY, Borders.Horizontal, nil, lineStyle)
 					}
 				}
@@ -776,26 +828,56 @@ func (t *TreeView) Draw(screen tcell.Screen) {
 		}
 
 		// Draw the prefix and the text.
-		if node.textX < width && posY < y+height {
-			// Prefix.
-			var prefixWidth int
-			if len(t.prefixes) > 0 {
-				_, _, prefixWidth = printWithStyle(screen, t.prefixes[(node.level-t.topLevel)%len(t.prefixes)], x+node.textX, posY, 0, width-node.textX, AlignLeft, node.textStyle, true)
+		column := node.textX - t.offsetX
+		if column < width && posY < y+height {
+			if prefix := t.nodePrefix(node); prefix != "" {
+				column = t.drawNodeText(screen, prefix, x, posY, column, width, node.textStyle, true)
 			}
 
 			// Text.
-			if node.textX+prefixWidth < width {
+			if column < width {
 				style := node.textStyle
 				if node == t.currentNode {
 					style = node.selectedTextStyle
 				}
-				printWithStyle(screen, node.text, x+node.textX+prefixWidth, posY, 0, width-node.textX-prefixWidth, AlignLeft, style, false)
+				t.drawNodeText(screen, node.text, x, posY, column, width, style, false)
 			}
 		}
 
 		// Advance.
 		posY++
 	}
+}
+
+// drawNodeText draws a prefix or label starting at the given column relative
+// to the left edge of the tree. A negative column hides part of the text.
+// It returns the column where the next part of the label should start.
+func (t *TreeView) drawNodeText(screen tcell.Screen, text string, x, y, column, width int, style tcell.Style, prefix bool) int {
+	left, right, next := column, width, column
+	if t.horizontalScrollStep > 0 {
+		// Clip at whole grapheme boundaries. Leave a blank cell when a wide
+		// character straddles the left edge so later columns stay aligned.
+		right = column
+		var state *stepState
+		for rest := text; len(rest) > 0 && right < width; {
+			_, rest, state = step(rest, state, stepOptionsStyle)
+			next = right + state.Width()
+			if next > width {
+				break
+			}
+			if right < 0 {
+				left = next
+			}
+			right = next
+		}
+	}
+	if left < right {
+		_, _, printed := printWithStyle(screen, text, x+left, y, left-column, right-left, AlignLeft, style, prefix)
+		if t.horizontalScrollStep == 0 {
+			return column + printed
+		}
+	}
+	return next
 }
 
 // InputHandler returns the handler for this primitive.
@@ -821,9 +903,17 @@ func (t *TreeView) InputHandler() func(event *tcell.EventKey, setFocus func(p Pr
 				t.done(key)
 			}
 		case tcell.KeyDown, tcell.KeyRight:
+			if key == tcell.KeyRight && t.horizontalScrollStep > 0 {
+				t.offsetX += min(t.horizontalScrollStep, math.MaxInt-t.offsetX)
+				break
+			}
 			t.movement = treeMove
 			t.step = 1
 		case tcell.KeyUp, tcell.KeyLeft:
+			if key == tcell.KeyLeft && t.horizontalScrollStep > 0 {
+				t.offsetX = max(0, t.offsetX-t.horizontalScrollStep)
+				break
+			}
 			t.movement = treeMove
 			t.step = -1
 		case tcell.KeyHome:
