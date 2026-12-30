@@ -352,7 +352,21 @@ func (t *tableDefaultContent) RemoveRow(row int) {
 	if row < 0 || row >= len(t.cells) {
 		return
 	}
+	removedWidth := len(t.cells[row])
 	t.cells = append(t.cells[:row], t.cells[row+1:]...)
+
+	// Only a row that reached the last column can change the column count.
+	if removedWidth != t.lastColumn+1 {
+		return
+	}
+	width := 0
+	for _, cells := range t.cells {
+		if len(cells) == removedWidth {
+			return
+		}
+		width = max(width, len(cells))
+	}
+	t.lastColumn = width - 1
 }
 
 // RemoveColumn removes a column from the data.
