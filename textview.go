@@ -63,6 +63,11 @@ func (w *batchWriter) Write(p []byte) (n int, err error) {
 	return w.TextView.write(p)
 }
 
+// GetRegions reads the region index while the writer holds the view's lock.
+func (w *batchWriter) GetRegions(startRow int, tail bool) []*Region {
+	return w.TextView.getRegions(startRow, tail)
+}
+
 // focusChain implements the [Primitive]'s focusChain method.
 func (w *batchWriter) focusChain(chain *[]Primitive) bool {
 	return w.TextView.Box.focusChain(chain)
@@ -800,14 +805,11 @@ func (t *TextView) GetRegionText(regionID string) string {
 	return regionText.String()
 }
 
-// GetRegions returns the regions in this [TextView]. If tail is set to false,
-// only regions from the startRow row to the end of the currently visible area
-// are returned. If tail is set to true, the regions below the visible area of
-// the view are also included. Note that the latter will require parsing the
-// entire text and can therefore be expensive. Setting startRow to a value
-// larger than the last visible row results in nil being returned. To obtain
-// only visible regions, set startRow to the current row offset (see
-// [TextView.GetScrollOffset]) and tail to false.
+// GetRegions returns regions that intersect rows starting at startRow. If tail
+// is false, the range ends at the last visible row. If tail is true, the range
+// extends to the end of the text, which may require parsing the entire buffer.
+// To obtain only visible regions, use the current row offset (see
+// [TextView.GetScrollOffset]) and set tail to false.
 //
 // Regions are returned in the order of their appearance in the text. Do not
 // modify the returned [Region] objects. Region positions change when the text
@@ -815,43 +817,83 @@ func (t *TextView) GetRegionText(regionID string) string {
 // returned slice invalid.
 //
 // If this function is called before the text view was drawn for the first
-// time, the return value is undefined.
+// time, the return value is undefined. While using a [TextView.BatchWriter],
+// call GetRegions on the writer since it already holds the view's lock.
 func (t *TextView) GetRegions(startRow int, tail bool) []*Region {
+	t.Lock()
+	defer t.Unlock()
+
+	return t.getRegions(startRow, tail)
+}
+
+// getRegions reads the requested rows with the text view already locked.
+func (t *TextView) getRegions(startRow int, tail bool) []*Region {
+	if !t.regionTags {
+		return nil
+	}
 	_, _, _, height := t.GetInnerRect()
-	if !t.regionTags || !tail && startRow >= t.lineOffset+height {
+	if t.height > 0 {
+		height = min(height, t.height)
+	}
+	endRow := t.lineOffset + height
+	startRow = max(startRow, 0)
+	if !tail && startRow >= endRow {
 		return nil
 	}
 
-	// Parse until we have all (complete) regions we need.
-	var lastRegion *Region
-	t.parseAhead(t.lastWidth, func(lineNumber int, line *textViewLine) bool {
-		if tail || lineNumber < t.lineOffset+height {
-			if len(line.regions) > 0 {
-				lastRegion = line.regions[len(line.regions)-1]
-			}
-			return false // These must be parsed in any case.
-		}
-		return len(line.regions) == 0 || line.regions[0] != lastRegion // Keep parsing to complete the last region.
-	})
-	if startRow >= len(t.lineIndex) {
-		return nil // We don't have that many lines.
+	// Only extend the index when the requested rows or the last region
+	// crossing their boundary are incomplete.
+	if !t.regionsIndexed(endRow, tail) {
+		t.parseAhead(t.lastWidth, func(int, *textViewLine) bool {
+			return t.regionsIndexed(endRow, tail)
+		})
+	}
+	if tail {
+		endRow = len(t.lineIndex)
+	} else {
+		endRow = min(endRow, len(t.lineIndex))
+	}
+	if startRow >= endRow {
+		return nil
 	}
 
-	// Merge regions into a slice.
+	// A region spanning several lines appears in each line's index.
 	var regions []*Region
-	for row, line := range t.lineIndex {
-		if tail && row >= t.lineOffset+height {
-			break
-		}
+	for _, line := range t.lineIndex[startRow:endRow] {
 		for _, region := range line.regions {
-			if len(regions) > 0 && regions[len(regions)-1] == region {
-				continue // Already added.
+			if region.EndRow < startRow {
+				continue
 			}
-			regions = append(regions, region)
+			if regions == nil {
+				// Chat logs often have one region per row.
+				regions = make([]*Region, 0, min(endRow-startRow, len(t.regions)))
+			}
+			if len(regions) == 0 || regions[len(regions)-1] != region {
+				regions = append(regions, region)
+			}
 		}
 	}
-
 	return regions
+}
+
+// regionsIndexed reports whether the index contains the requested rows and
+// the full extent of every region intersecting them.
+func (t *TextView) regionsIndexed(endRow int, tail bool) bool {
+	if len(t.lineIndex) == 0 {
+		return t.text.Len() == 0
+	}
+	last := t.lineIndex[len(t.lineIndex)-1]
+	parsedEnd := last.offset + last.length
+	if parsedEnd == t.text.Len() {
+		return true
+	}
+	// The last indexed row may have grown since the previous parse.
+	if tail || endRow >= len(t.lineIndex) {
+		return false
+	}
+	// Only the last region on the last requested row can still be open.
+	regions := t.lineIndex[endRow-1].regions
+	return len(regions) == 0 || regions[len(regions)-1].End < parsedEnd
 }
 
 // Focus is called when this primitive receives focus.
@@ -979,23 +1021,34 @@ func (t *TextView) parseAhead(width int, stop func(lineNumber int, line *textVie
 		str = str[lastLine.offset:]
 	}
 	if len(lastLine.regions) > 0 {
-		region = lastLine.regions[0]
-		lastLine.regions = lastLine.regions[:1]
+		// Keep only a region carried over from the previous row.
+		// Parsing this row will record its own regions again.
+		if lastLine.regions[0].Start < lastLine.offset {
+			region = lastLine.regions[0]
+			lastLine.regions = lastLine.regions[:1]
+		} else {
+			lastLine.regions = lastLine.regions[:0]
+		}
 	}
 
 	// Parse.
 	var (
-		lastOption       int               // Text index of the last optional split point, relative to the beginning of the line.
-		lastOptionWidth  int               // Line width at last optional split point.
-		lastOptionState  *stepState        // State at last optional split point.
-		lastOptionRegion *Region           // Region at last optional split point or nil if none.
-		leftPos          int               // The current position in the line (assuming left-alignment).
-		offset           = lastLine.offset // Text index of the current position.
-		st               = *lastLine.state // Current state.
-		state            = &st             // Pointer to current state.
+		lastOption      int               // Text index of the last optional split point, relative to the beginning of the line.
+		lastOptionWidth int               // Line width at last optional split point.
+		lastOptionState *stepState        // State at last optional split point.
+		leftPos         int               // The current position in the line (assuming left-alignment).
+		offset          = lastLine.offset // Text index of the current position.
+		st              = *lastLine.state // Current state.
+		state           = &st             // Pointer to current state.
 	)
+	// For regions, a hard wrap must preserve the state before the first
+	// grapheme of the new row, including any tag on that grapheme.
+	var previous stepState
 	for len(str) > 0 {
 		var c string
+		if t.wrap && t.regionTags {
+			previous = *state
+		}
 		c, str, state = step(str, state, options)
 		w := state.Width()
 		if c == "\t" {
@@ -1015,25 +1068,22 @@ func (t *TextView) parseAhead(width int, stop func(lineNumber int, line *textVie
 					return
 				}
 				st := *state
+				if t.regionTags {
+					st = previous
+				}
 				lastLine = &textViewLine{
 					offset: offset,
 					state:  &st,
 				}
-				if state.region != "" {
-					if state.region == region.ID {
-						lastLine.regions = []*Region{region}
-					} else {
-						region = &Region{
-							ID:          state.region,
-							Start:       offset,
-							StartRow:    len(t.lineIndex),
-							StartColumn: 0,
-						}
-					}
+				// Carry over an open region. Record new
+				// regions below with their first cell.
+				if region != nil && state.region == region.ID {
+					lastLine.regions = []*Region{region}
 				} else {
 					region = nil
 				}
 				lastOption, lastOptionWidth, leftPos = 0, 0, 0
+				t.lineIndex = append(t.lineIndex, lastLine)
 			} else {
 				// Split at the last split point.
 				newLine := &textViewLine{
@@ -1044,18 +1094,15 @@ func (t *TextView) parseAhead(width int, stop func(lineNumber int, line *textVie
 				}
 				lastLine.width = lastOptionWidth
 				lastLine.length = lastOption
-				if stop(len(t.lineIndex)-1, lastLine) {
+				t.moveWrappedRegions(lastLine, newLine, region)
+				t.lineIndex = append(t.lineIndex, newLine)
+				if stop(len(t.lineIndex)-2, lastLine) {
 					return
 				}
 				lastLine = newLine
-				if lastOptionRegion != nil {
-					lastLine.regions = []*Region{lastOptionRegion}
-				}
-				region = lastOptionRegion
 				leftPos -= lastOptionWidth
 				lastOption, lastOptionWidth = 0, 0
 			}
-			t.lineIndex = append(t.lineIndex, lastLine)
 		}
 
 		// Is there a region switch?
@@ -1101,7 +1148,6 @@ func (t *TextView) parseAhead(width int, stop func(lineNumber int, line *textVie
 					lastOptionWidth = lastLine.width
 					st := *state
 					lastOptionState = &st
-					lastOptionRegion = region
 				}
 			} else {
 				// We must split here.
@@ -1119,6 +1165,45 @@ func (t *TextView) parseAhead(width int, stop func(lineNumber int, line *textVie
 				t.lineIndex = append(t.lineIndex, lastLine)
 				lastOption, lastOptionWidth, leftPos = 0, 0, 0
 			}
+		}
+	}
+}
+
+// moveWrappedRegions moves the regions of a word that was already parsed
+// before it wrapped. Only the region crossing the split belongs to both rows.
+func (t *TextView) moveWrappedRegions(line, next *textViewLine, current *Region) {
+	split := len(line.regions)
+	if split == 0 {
+		return
+	}
+	for split > 0 && line.regions[split-1].Start >= next.offset {
+		split--
+	}
+	next.regions = line.regions[split:]
+	line.regions = line.regions[:split:split]
+	for _, region := range next.regions {
+		if t.regions[region.ID] == region.StartRow {
+			t.regions[region.ID]++
+		}
+		region.StartRow++
+		region.StartColumn -= line.width
+		region.EndRow++
+		region.EndColumn -= line.width
+	}
+	// An earlier occurrence of the same ID may remain on the first row.
+	for _, region := range line.regions {
+		if t.regions[region.ID] > region.StartRow {
+			t.regions[region.ID] = region.StartRow
+		}
+	}
+	if split > 0 {
+		region := line.regions[split-1]
+		if region.End > next.offset {
+			region.EndRow++
+			region.EndColumn -= line.width
+		}
+		if region.End > next.offset || region == current {
+			next.regions = append([]*Region{region}, next.regions...)
 		}
 	}
 }
