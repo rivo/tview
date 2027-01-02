@@ -7,7 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/gdamore/tcell/v2"
+	"github.com/gdamore/tcell/v3"
 	"github.com/rivo/uniseg"
 )
 
@@ -116,7 +116,9 @@ func step(str string, state *stepState, opts stepOptions) (cluster, rest string,
 		}
 	}
 	if state.unisegState < 0 {
-		state.initialForeground, state.initialBackground, state.initialAttributes = state.style.Decompose()
+		state.initialForeground = state.style.GetForeground()
+		state.initialBackground = state.style.GetBackground()
+		state.initialAttributes = state.style.GetAttributes()
 	}
 	if len(str) == 0 {
 		newState = state
@@ -440,7 +442,7 @@ func parseTag(str string, state *stepState, opts stepOptions) (length int, style
 		case tagStateAttributes:
 			if ch == ']' || ch == ':' {
 				flags := tempStr.String()
-				_, _, a := tStyle.Decompose()
+				a := tStyle.GetAttributes()
 				for index := 0; index < len(flags); index++ {
 					ch := flags[index]
 					switch {

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/gdamore/tcell/v2"
+	"github.com/gdamore/tcell/v3"
 )
 
 // listItem represents one item in a List.
@@ -684,7 +684,7 @@ func (l *List) InputHandler() func(event *tcell.EventKey, setFocus func(p Primit
 				}
 			}
 		case tcell.KeyRune:
-			ch := event.Rune()
+			ch := eventRune(event)
 			if ch != ' ' {
 				// It's not a space bar. Is it a shortcut?
 				var found bool

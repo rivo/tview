@@ -7,7 +7,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/gdamore/tcell/v2"
+	"github.com/gdamore/tcell/v3"
 	"github.com/rivo/uniseg"
 )
 
@@ -1167,7 +1167,7 @@ func (t *TextArea) Draw(screen tcell.Screen) {
 	}
 
 	// Draw label.
-	_, labelBg, _ := t.labelStyle.Decompose()
+	labelBg := t.labelStyle.GetBackground()
 	if t.labelWidth > 0 {
 		labelWidth := t.labelWidth
 		if labelWidth > width {
@@ -1194,7 +1194,7 @@ func (t *TextArea) Draw(screen tcell.Screen) {
 	}
 
 	// Draw the input element if necessary.
-	_, bg, _ := t.textStyle.Decompose()
+	bg := t.textStyle.GetBackground()
 	if t.disabled {
 		bg = t.backgroundColor
 	}
@@ -2124,7 +2124,7 @@ func (t *TextArea) InputHandler() func(event *tcell.EventKey, setFocus func(p Pr
 		case tcell.KeyRune:
 			if event.Modifiers()&tcell.ModAlt > 0 {
 				// We accept some Alt- key combinations.
-				switch event.Rune() {
+				switch eventRune(event) {
 				case 'f':
 					if event.Modifiers()&tcell.ModShift == 0 {
 						t.moveWordRight(false, true)
@@ -2140,7 +2140,7 @@ func (t *TextArea) InputHandler() func(event *tcell.EventKey, setFocus func(p Pr
 				}
 			} else {
 				// Other keys are simply accepted as regular characters.
-				r := event.Rune()
+				r := eventRune(event)
 				from, to, row := t.getSelection()
 				newLastAction = taActionTypeNonSpace
 				if unicode.IsSpace(r) {

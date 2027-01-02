@@ -1,7 +1,7 @@
 package tview
 
 import (
-	"github.com/gdamore/tcell/v2"
+	"github.com/gdamore/tcell/v3"
 )
 
 // Box implements the Primitive interface with an empty background and optional
@@ -366,13 +366,13 @@ func (b *Box) SetBorderAttributes(attr tcell.AttrMask) *Box {
 
 // GetBorderAttributes returns the border's style attributes.
 func (b *Box) GetBorderAttributes() tcell.AttrMask {
-	_, _, attr := b.borderStyle.Decompose()
+	attr := b.borderStyle.GetAttributes()
 	return attr
 }
 
 // GetBorderColor returns the box's border color.
 func (b *Box) GetBorderColor() tcell.Color {
-	color, _, _ := b.borderStyle.Decompose()
+	color := b.borderStyle.GetForeground()
 	return color
 }
 
@@ -471,8 +471,8 @@ func (b *Box) DrawForSubclass(screen tcell.Screen, p Primitive) {
 				if b.titleAlign == AlignRight {
 					xEllipsis = b.x + 1
 				}
-				_, _, style, _ := screen.GetContent(xEllipsis, b.y)
-				fg, _, _ := style.Decompose()
+				_, style, _ := screen.Get(xEllipsis, b.y)
+				fg := style.GetForeground()
 				Print(screen, string(SemigraphicsHorizontalEllipsis), xEllipsis, b.y, 1, AlignLeft, fg)
 			}
 		}

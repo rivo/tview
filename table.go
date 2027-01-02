@@ -3,7 +3,7 @@ package tview
 import (
 	"sort"
 
-	"github.com/gdamore/tcell/v2"
+	"github.com/gdamore/tcell/v3"
 	colorful "github.com/lucasb-eyer/go-colorful"
 )
 
@@ -1200,7 +1200,7 @@ func (t *Table) Draw(screen tcell.Screen) {
 			start, end, _ := printWithStyle(screen, cell.Text, x+columnX, y+rowY, 0, finalWidth, cell.Align, style, cell.Transparent)
 			printed := end - start
 			if TaggedStringWidth(cell.Text)-printed > 0 && printed > 0 {
-				_, _, style, _ := screen.GetContent(x+columnX+finalWidth-1, y+rowY)
+				_, style, _ := screen.Get(x+columnX+finalWidth-1, y+rowY)
 				printWithStyle(screen, string(SemigraphicsHorizontalEllipsis), x+columnX+finalWidth-1, y+rowY, 0, 1, AlignLeft, style, false)
 			}
 		}
@@ -1265,8 +1265,10 @@ func (t *Table) Draw(screen tcell.Screen) {
 	colorBackground := func(fromX, fromY, w, h int, backgroundColor, textColor tcell.Color, backgroundTransparent, textTransparent bool, attr tcell.AttrMask, invert bool) {
 		for by := 0; by < h && fromY+by < y+height; by++ {
 			for bx := 0; bx < w && fromX+bx < x+width; bx++ {
-				m, c, style, _ := screen.GetContent(fromX+bx, fromY+by)
-				fg, bg, a := style.Decompose()
+				mStr, style, _ := screen.Get(fromX+bx, fromY+by)
+				m, c := splitFirstRune(mStr)
+				fg, bg := style.GetForeground(), style.GetBackground()
+				a := style.GetAttributes()
 				if invert {
 					style = style.Background(textColor).Foreground(backgroundColor)
 				} else {
@@ -1314,7 +1316,7 @@ func (t *Table) Draw(screen tcell.Screen) {
 			cellSelected := !cell.NotSelectable && (columnSelected || rowSelected || t.rowsSelectable && t.columnsSelectable && column == t.selectedColumn && row == t.selectedRow)
 			backgroundColor := cell.BackgroundColor
 			if cell.Style != tcell.StyleDefault {
-				_, backgroundColor, _ = cell.Style.Decompose()
+				backgroundColor = cell.Style.GetBackground()
 			}
 			entries, ok := cellsByBackgroundColor[backgroundColor]
 			cellsByBackgroundColor[backgroundColor] = append(entries, &cellInfo{
@@ -1346,14 +1348,16 @@ func (t *Table) Draw(screen tcell.Screen) {
 		for _, info := range entries {
 			textColor := info.cell.Color
 			if info.cell.Style != tcell.StyleDefault {
-				textColor, _, _ = info.cell.Style.Decompose()
+				textColor = info.cell.Style.GetForeground()
 			}
 			if info.selected {
 				if info.cell.SelectedStyle != tcell.StyleDefault {
-					selFg, selBg, selAttr := info.cell.SelectedStyle.Decompose()
+					selFg, selBg := info.cell.SelectedStyle.GetForeground(), info.cell.SelectedStyle.GetBackground()
+					selAttr := info.cell.SelectedStyle.GetAttributes()
 					defer colorBackground(info.x, info.y, info.w, info.h, selBg, selFg, false, false, selAttr, false)
 				} else if t.selectedStyle != tcell.StyleDefault {
-					selFg, selBg, selAttr := t.selectedStyle.Decompose()
+					selFg, selBg := t.selectedStyle.GetForeground(), t.selectedStyle.GetBackground()
+					selAttr := t.selectedStyle.GetAttributes()
 					defer colorBackground(info.x, info.y, info.w, info.h, selBg, selFg, false, false, selAttr, false)
 				} else {
 					defer colorBackground(info.x, info.y, info.w, info.h, bgColor, textColor, false, false, 0, true)
@@ -1647,7 +1651,7 @@ func (t *Table) InputHandler() func(event *tcell.EventKey, setFocus func(p Primi
 
 		switch key {
 		case tcell.KeyRune:
-			switch event.Rune() {
+			switch eventRune(event) {
 			case 'g':
 				home()
 			case 'G':
