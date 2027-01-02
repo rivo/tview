@@ -1635,17 +1635,19 @@ func (t *TextArea) step(text string, pos, endPos [3]int) (cluster, rest string, 
 		for len(text) < maxGraphemeClusterSize && endPos[0] != 1 {
 			endSpan := t.spans[endPos[0]]
 			var moreText string
-			if endSpan.length < 0 {
-				moreText = t.initialText[endSpan.offset+endPos[1] : endSpan.offset-endSpan.length]
+			endSpanLength := endSpan.length
+			if endSpanLength < 0 {
+				endSpanLength = -endSpanLength
+				moreText = t.initialText[endSpan.offset+endPos[1] : endSpan.offset+endSpanLength]
 			} else {
-				moreText = t.editText.String()[endSpan.offset+endPos[1] : endSpan.offset+endSpan.length]
+				moreText = t.editText.String()[endSpan.offset+endPos[1] : endSpan.offset+endSpanLength]
 			}
 			if len(moreText) > maxGraphemeClusterSize {
 				moreText = moreText[:maxGraphemeClusterSize]
 			}
 			text += moreText
 			endPos[1] += len(moreText)
-			if endPos[1] >= endSpan.length {
+			if endPos[1] >= endSpanLength {
 				endPos[0], endPos[1] = endSpan.next, 0
 			}
 		}
