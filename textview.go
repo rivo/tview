@@ -5,7 +5,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/gdamore/tcell/v2"
+	"github.com/gdamore/tcell/v3"
 	colorful "github.com/lucasb-eyer/go-colorful"
 )
 
@@ -1134,7 +1134,7 @@ func (t *TextView) Draw(screen tcell.Screen) {
 	t.pageSize = height
 
 	// Draw label.
-	_, labelBg, _ := t.labelStyle.Decompose()
+	labelBg := t.labelStyle.GetBackground()
 	if t.labelWidth > 0 {
 		labelWidth := t.labelWidth
 		if labelWidth > width {
@@ -1161,7 +1161,7 @@ func (t *TextView) Draw(screen tcell.Screen) {
 	}
 
 	// Draw the text element if necessary.
-	_, bg, _ := t.textStyle.Decompose()
+	bg := t.textStyle.GetBackground()
 	if bg != t.backgroundColor {
 		for row := 0; row < height; row++ {
 			for column := 0; column < width; column++ {
@@ -1358,7 +1358,7 @@ func (t *TextView) Draw(screen tcell.Screen) {
 					}
 				}
 				if highlighted {
-					fg, bg, _ := style.Decompose()
+					fg, bg := style.GetForeground(), style.GetBackground()
 					if bg == t.backgroundColor {
 						r, g, b := fg.RGB()
 						c := colorful.Color{R: float64(r) / 255, G: float64(g) / 255, B: float64(b) / 255}
@@ -1428,7 +1428,7 @@ func (t *TextView) InputHandler() func(event *tcell.EventKey, setFocus func(p Pr
 
 		switch key {
 		case tcell.KeyRune:
-			switch event.Rune() {
+			switch eventRune(event) {
 			case 'g': // Home.
 				t.trackEnd = false
 				t.lineOffset = 0

@@ -2,10 +2,9 @@ package tview
 
 import (
 	"math"
-	"os"
 	"regexp"
 
-	"github.com/gdamore/tcell/v2"
+	"github.com/gdamore/tcell/v3"
 )
 
 // Text alignment within a box. Also used to align images.
@@ -27,15 +26,6 @@ var (
 	// The number of colors available in the terminal.
 	availableColors = 256
 )
-
-// Package initialization.
-func init() {
-	// Determine the number of colors available in the terminal.
-	info, err := tcell.LookupTerminfo(os.Getenv("TERM"))
-	if err == nil {
-		availableColors = info.Colors
-	}
-}
 
 // Print prints text onto the screen into the given box at (x,y,maxWidth,1),
 // not exceeding that box. "align" is one of AlignLeft, AlignCenter, or
@@ -126,10 +116,10 @@ func printWithStyle(screen tcell.Screen, text string, x, y, skipWidth, maxWidth,
 		if width > 0 {
 			finalStyle := state.Style()
 			if maintainBackground {
-				_, backgroundColor, _ := finalStyle.Decompose()
+				backgroundColor := finalStyle.GetBackground()
 				if backgroundColor == tcell.ColorDefault {
-					_, _, existingStyle, _ := screen.GetContent(x, y)
-					_, background, _ := existingStyle.Decompose()
+					_, existingStyle, _ := screen.Get(x, y)
+					background := existingStyle.GetBackground()
 					finalStyle = finalStyle.Background(background)
 				}
 			}
@@ -155,4 +145,26 @@ func printWithStyle(screen tcell.Screen, text string, x, y, skipWidth, maxWidth,
 // PrintSimple prints white text to the screen at the given position.
 func PrintSimple(screen tcell.Screen, text string, x, y int) {
 	Print(screen, text, x, y, math.MaxInt32, AlignLeft, Styles.PrimaryTextColor)
+}
+
+// eventRune returns the first rune carried by a rune event.
+func eventRune(event *tcell.EventKey) rune {
+	return firstRune(event.Str())
+}
+
+// firstRune returns the first rune in a string, or 0 if empty.
+func firstRune(str string) rune {
+	for _, r := range str {
+		return r
+	}
+	return 0
+}
+
+// splitFirstRune splits a string into its first rune and any combining runes.
+func splitFirstRune(str string) (rune, []rune) {
+	runes := []rune(str)
+	if len(runes) == 0 {
+		return 0, nil
+	}
+	return runes[0], runes[1:]
 }

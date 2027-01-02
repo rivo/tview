@@ -1,7 +1,7 @@
 package tview
 
 import (
-	"github.com/gdamore/tcell/v2"
+	"github.com/gdamore/tcell/v3"
 )
 
 // Tree navigation events.
@@ -210,7 +210,7 @@ func (n *TreeNode) SetText(text string) *TreeNode {
 
 // GetColor returns the node's text color.
 func (n *TreeNode) GetColor() tcell.Color {
-	color, _, _ := n.textStyle.Decompose()
+	color := n.textStyle.GetForeground()
 	return color
 }
 
@@ -839,7 +839,7 @@ func (t *TreeView) InputHandler() func(event *tcell.EventKey, setFocus func(p Pr
 			t.movement = treeMove
 			t.step = -height
 		case tcell.KeyRune:
-			switch event.Rune() {
+			switch eventRune(event) {
 			case 'g':
 				t.movement = treeHome
 			case 'G':

@@ -3,7 +3,7 @@ package tview
 import (
 	"image"
 
-	"github.com/gdamore/tcell/v2"
+	"github.com/gdamore/tcell/v3"
 )
 
 var (
@@ -565,7 +565,7 @@ func (f *Form) Draw(screen tcell.Screen) {
 		if x+itemWidth >= rightLimit {
 			itemWidth = rightLimit - x
 		}
-		fieldTextColor, fieldBackgroundColor, _ := f.fieldStyle.Decompose()
+		fieldTextColor, fieldBackgroundColor := f.fieldStyle.GetForeground(), f.fieldStyle.GetBackground()
 		item.SetFormAttributes(
 			labelWidth,
 			f.labelColor,

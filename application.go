@@ -5,7 +5,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/gdamore/tcell/v2"
+	"github.com/gdamore/tcell/v3"
 )
 
 const (
@@ -337,14 +337,17 @@ func (a *Application) Run() error {
 			}
 
 			// Wait for next event and queue it.
-			event := screen.PollEvent()
+			event, ok := <-screen.EventQ()
+			if !ok {
+				event = nil
+			}
 			if event != nil {
 				// Regular event. Queue.
 				a.QueueEvent(event)
 				continue
 			}
 
-			// A screen was finalized (event is nil). Wait for a new screen.
+			// A screen was finalized (event channel closed). Wait for a new screen.
 			screen = <-a.screenReplacement
 			if screen == nil {
 				// No new screen. We're done.
@@ -400,7 +403,7 @@ EventLoop:
 				if pasting {
 					switch event.Key() {
 					case tcell.KeyRune:
-						pasteBuffer.WriteRune(event.Rune())
+						pasteBuffer.WriteString(event.Str())
 					case tcell.KeyEnter:
 						pasteBuffer.WriteRune('\n')
 					case tcell.KeyCtrlJ:

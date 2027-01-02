@@ -6,7 +6,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/gdamore/tcell/v2"
+	"github.com/gdamore/tcell/v3"
 	"github.com/rivo/uniseg"
 )
 
@@ -623,7 +623,7 @@ func (i *InputField) InputHandler() func(event *tcell.EventKey, setFocus func(p 
 		case tcell.KeyRune:
 			if event.Modifiers()&tcell.ModAlt == 0 && i.accept != nil {
 				// Check if this rune is accepted.
-				r := event.Rune()
+				r := eventRune(event)
 				if !i.accept(i.textArea.getTextBeforeCursor()+string(r)+i.textArea.getTextAfterCursor(), r) {
 					return
 				}

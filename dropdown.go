@@ -4,7 +4,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/gdamore/tcell/v2"
+	"github.com/gdamore/tcell/v3"
 )
 
 // dropDownOption is one option that can be selected in a drop-down primitive.
@@ -260,7 +260,7 @@ func (d *DropDown) SetPrefixStyle(style tcell.Style) *DropDown {
 // used in the future.
 func (d *DropDown) SetListStyles(unselected, selected tcell.Style) *DropDown {
 	d.list.SetMainTextStyle(unselected).SetSelectedStyle(selected)
-	_, bg, _ := unselected.Decompose()
+	bg := unselected.GetBackground()
 	d.list.SetBackgroundColor(bg)
 	return d
 }

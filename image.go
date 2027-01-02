@@ -4,7 +4,7 @@ import (
 	"image"
 	"math"
 
-	"github.com/gdamore/tcell/v2"
+	"github.com/gdamore/tcell/v3"
 )
 
 // Types of dithering applied to images.
@@ -716,7 +716,7 @@ func (i *Image) Draw(screen tcell.Screen) {
 
 	// Draw label.
 	viewX, viewY, viewWidth, viewHeight := i.GetInnerRect()
-	_, labelBg, _ := i.labelStyle.Decompose()
+	labelBg := i.labelStyle.GetBackground()
 	if i.labelWidth > 0 {
 		labelWidth := i.labelWidth
 		if labelWidth > viewWidth {
